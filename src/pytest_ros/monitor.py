@@ -282,7 +282,7 @@ class EpisodeMonitor:
                 self.node.get_logger().error(f"[{condition_name}] feedback_check raised: {e!r}")
 
         def action_worker():
-            if start_on_status and not self._wait_for_status_quietly(start_on_status):
+            if start_on_status and not self._wait_for_start(start_on_status):
                 return
             deadline = None if timeout is None else time.monotonic() + timeout
             try:
@@ -292,9 +292,7 @@ class EpisodeMonitor:
                     feedback_callback=on_feedback, cancel_after=cancel_after,
                 )
             except TimeoutError:
-                self.node.get_logger().error(f"[{condition_name}] Master timeout of {timeout}s exceeded.")
-                self._update_condition(condition_name, False)
-                self._update_condition(f'{condition_name}_timeout', True)
+                self._fail_on_timeout(condition_name, timeout)
                 return
             except MonitorStopped:
                 return
@@ -441,13 +439,20 @@ class EpisodeMonitor:
     def _should_stop(self):
         return self._stop_event.is_set() or not rclpy.ok()
 
-    def _wait_for_status_quietly(self, status_name, poll_interval=0.1):
-        """Blocks until the status is True. Returns False if the monitor stops first."""
+    def _wait_for_start(self, status_name, poll_interval=0.1):
+        """Blocks a worker until its start_on_status is True. Returns False if the monitor stops first."""
         while not self._should_stop():
             if self.get_status(status_name):
                 return True
             time.sleep(poll_interval)
         return False
+
+    def _fail_on_timeout(self, condition_name, timeout):
+        """Marks a worker's condition False and its '<name>_timeout' condition True."""
+        self.node.get_logger().error(f"[{condition_name}] Master timeout of {timeout}s exceeded.")
+        # Explicitly fail the condition so the test state knows it timed out
+        self._update_condition(condition_name, False)
+        self._update_condition(f'{condition_name}_timeout', True)
 
     def _execute_goal(self, client, goal, deadline, feedback_callback=None, cancel_after=None):
         """Sends one goal and waits for it to end.
@@ -667,22 +672,14 @@ class EpisodeMonitor:
 
             def check_timeout_breach():
                 if timeout is not None and (time.time() - worker_start_time) > timeout:
-                    self.node.get_logger().error(f"[{condition_name}] Master timeout of {timeout}s exceeded.")
-                    # Explicitly fail the condition so the test state knows it timed out
-                    self._update_condition(condition_name, False)
-                    self._update_condition(f'{condition_name}_timeout', True)  # Set the timeout flag
+                    self._fail_on_timeout(condition_name, timeout)
                     return True
                 return False
             
-            if start_on_status:
-                # Wait until the specified status is triggered before starting the service calls
-                while rclpy.ok() and not self._stop_event.is_set():
-                    if self.get_status(start_on_status):
-                        worker_start_time = time.time()
-                        break
-                    time.sleep(0.1)
-            else:
-                worker_start_time = time.time()
+            # Wait until the specified status is triggered before starting the service calls
+            if start_on_status and not self._wait_for_start(start_on_status):
+                return
+            worker_start_time = time.time()
             
             # Wait for the service to become available
             while rclpy.ok() and not self._stop_event.is_set():
