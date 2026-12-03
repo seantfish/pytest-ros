@@ -8,19 +8,31 @@
 - Don't include details from the maintainer's environment (OS, paths, shell setup, local tool preferences).
 - Agent or editor rules about the local environment (for example "use uv") apply to commands you run while working, not to documentation you write.
 
+## Style
+
+American English is expected.
+
 ## Architecture
+
+### Principles
+
+Follow the principles below as closely as possible. When compromises are necessary, request clarification following a trade-off summary.
+
+- Loose coupling: minimize dependencies between modules
+- Don't repeat yourself: avoid redundant code within the codebase
+- Keep it simple, stupid: do not make complex solutions to problems which can be solved with straightforward solutions
+- Separation of concerns: divide programs into distinct sections by functionality
+- Reduce cognitive load: avoid files exceeding 1000 lines of code while maintaining reasonable line lengths
+- Least astonishment: new code should follow existing patterns, and existing architectural deficiencies should be noted for refactor as a separate concern
+- Chesterton's Fence: prior to reorganizing or refactoring, identify the reason that code may have been written in a particular way and present this for review
+
+### Specific Guidance
 
 Keep monitoring functionality decoupled from the `pytest` runner and other subsystems so it can be used standalone or extracted later:
 
 - Core monitoring modules must not depend on `pytest` (e.g., no `pytest.fail()`, `pytest.skip()`, or fixture/marker assumptions). Signal outcomes via return values, exceptions, or logging.
 - Keep `pytest` integration (fixtures, markers, hooks, test reporting) isolated in the plugin layer.
 - Avoid tight coupling between monitoring, process management, and recording; pass explicit interfaces (such as an `rclpy` node) rather than importing across modules.
-
-## Unattended Session Safety Guard
-
-- If you have not received any interactive human feedback in this session (e.g., running as an unattended cloud agent or single-shot issue solver), create a `COLCON_IGNORE` file in `<target_directory>/COLCON_IGNORE` before finishing to ensure unreviewed changes are safely excluded from workspace builds.
-- Write `AUTONOMOUS_RUN` into the `COLCON_IGNORE` file so reviewers can identify why it was added.
-- If a human operator is actively providing feedback in this session, do **not** create `COLCON_IGNORE` unless explicitly instructed.
 
 ## Unattended Session Safety Guard
 
