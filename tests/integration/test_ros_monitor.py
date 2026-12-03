@@ -4,6 +4,8 @@ import threading
 
 import pytest
 
+from support.fake_ros import wait_until
+
 pytestmark = pytest.mark.ros
 
 rclpy = pytest.importorskip("rclpy")
@@ -78,6 +80,7 @@ def test_service_condition(ros_monitor, helper_node):
     ros_monitor.set_timeout(20.0)
     assert ros_monitor.wait_for_status("success")
     assert len(calls) == 2
+    assert wait_until(lambda: not list(ros_monitor.node.clients), timeout=2.0)
 
 
 def test_fatal_service_timeout_when_service_is_missing(ros_monitor):

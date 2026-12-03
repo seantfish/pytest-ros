@@ -138,6 +138,7 @@ class FakeNode:
         self.name = name
         self.subscriptions = []
         self.clients = []
+        self.created_clients = []
         self.destroyed = False
         self._logger = logging.getLogger(f"fake_node.{name}")
 
@@ -156,8 +157,13 @@ class FakeNode:
     def create_client(self, srv_type, service_name):
         behavior = self.service_behaviors.setdefault(service_name, ServiceBehavior())
         client = FakeClient(srv_type, service_name, behavior)
+        self.created_clients.append(client)
         self.clients.append(client)
         return client
+
+    def destroy_client(self, client):
+        self.clients.remove(client)
+        return True
 
     def destroy_node(self):
         self.destroyed = True

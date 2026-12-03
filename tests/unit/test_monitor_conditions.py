@@ -60,7 +60,7 @@ def register_service(monitor, behavior, **kwargs):
     kwargs.setdefault("srv_req", "request")
     kwargs.setdefault("period", 0.01)
     monitor.register_service_condition("svc_ok", "/svc", TriggerSrv, **kwargs)
-    (client,) = monitor.node.clients
+    (client,) = monitor.node.created_clients
     return client
 
 
@@ -156,3 +156,16 @@ def test_service_timeout_applies_while_check_keeps_failing(monitor):
     register_service(monitor, behavior, value_check=bool, timeout=0.3)
     assert wait_until(lambda: monitor.get_condition("svc_ok_timeout"))
     assert monitor.get_condition("svc_ok") is False
+
+
+@pytest.mark.parametrize("succeeds", [True, False])
+def test_service_condition_releases_client_before_monitor_shutdown(monitor, succeeds):
+    if succeeds:
+        register_service(monitor, ServiceBehavior())
+        assert wait_until(lambda: monitor.get_condition("svc_ok") is True)
+    else:
+        register_service(monitor, ServiceBehavior(available=False), timeout=0.1)
+        assert wait_until(lambda: monitor.get_condition("svc_ok_timeout") is True)
+
+    assert wait_until(lambda: not monitor.node.clients)
+    assert not monitor.node.destroyed

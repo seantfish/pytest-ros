@@ -488,7 +488,16 @@ class EpisodeMonitor:
                 time_to_sleep = max(0, period - elapsed)
                 time.sleep(time_to_sleep)    
         
-        poll_thread = threading.Thread(target=service_poll_worker, daemon=True)
+        def poll_and_release_client():
+            try:
+                service_poll_worker()
+            finally:
+                with self._lock:
+                    # Once shutdown starts, destroy_node owns any remaining clients.
+                    if not self._stop_event.is_set():
+                        self.node.destroy_client(client)
+
+        poll_thread = threading.Thread(target=poll_and_release_client, daemon=True)
         poll_thread.start()
     
 
@@ -522,7 +531,8 @@ class EpisodeMonitor:
         """
         Shuts down the internal ROS node and cleans up resources.
         """
-        self._stop_event.set()
+        with self._lock:
+            self._stop_event.set()
         
         if hasattr(self, '_executor'):
             self._executor.shutdown()
