@@ -22,5 +22,11 @@ Keep monitoring functionality decoupled from the `pytest` runner and other subsy
 - Write `AUTONOMOUS_RUN` into the `COLCON_IGNORE` file so reviewers can identify why it was added.
 - If a human operator is actively providing feedback in this session, do **not** create `COLCON_IGNORE` unless explicitly instructed.
 
+## Unattended Session Safety Guard
+
+- Create `<target_directory>/COLCON_IGNORE` only when the session is explicitly identified as unattended or autonomous by the user or system. If the session is explicitly unattended, write `AUTONOMOUS_RUN` into the file so reviewers can identify why it was added.
+
+- A normal user request is an interactive session, even if the user may not reply again. The presence of any user message in the conversation means the session is interactive. This also applies to delegated and review agents: they must inherit the parent agent's interactive/unattended status and must not create `COLCON_IGNORE` on their own.
+
 ## Git Commits
 - **Attribution**: Never add `Co-authored-by` trailers to commit messages for AI assistance. Use `Assisted-by: AGENT_NAME:MODEL_VERSION` (i.e. `kiro-ide:claude-opus-5.5`) instead when AI assistance was involved.
