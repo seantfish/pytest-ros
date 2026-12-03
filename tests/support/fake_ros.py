@@ -124,20 +124,141 @@ class FakeClient:
         return future
 
 
+class FakeGoalStatus:
+    """The ``action_msgs.msg.GoalStatus`` status codes."""
+
+    STATUS_UNKNOWN = 0
+    STATUS_ACCEPTED = 1
+    STATUS_EXECUTING = 2
+    STATUS_CANCELING = 3
+    STATUS_SUCCEEDED = 4
+    STATUS_CANCELED = 5
+    STATUS_ABORTED = 6
+
+
+class ServerGoal:
+    """What an ``ActionBehavior.execute`` function sees of a running goal."""
+
+    def __init__(self, goal, feedback_callback):
+        self.goal = goal
+        self.cancel_requested = threading.Event()
+        self._feedback_callback = feedback_callback
+
+    def publish_feedback(self, feedback):
+        if self._feedback_callback is not None:
+            # Real clients pass a FeedbackMessage wrapping goal_id and feedback.
+            self._feedback_callback(FakeFeedbackMessage(feedback))
+
+
+class FakeFeedbackMessage:
+    def __init__(self, feedback):
+        self.feedback = feedback
+
+
+class FakeResultResponse:
+    """Stand-in for an action's GetResult response."""
+
+    def __init__(self, status, result):
+        self.status = status
+        self.result = result
+
+
+def succeed(goal):
+    return FakeGoalStatus.STATUS_SUCCEEDED, object()
+
+
+class ActionBehavior:
+    """How a fake action server responds. Tests may change it while a client waits.
+
+    ``execute(server_goal)`` runs in its own thread for each accepted goal
+    and returns ``(status, result)``. If it raises, the result future fails.
+    """
+
+    def __init__(self, available=True, accept=True, execute=succeed):
+        self.available = available
+        self.accept = accept
+        self.execute = execute
+
+
+class FakeClientGoalHandle:
+    def __init__(self, accepted, server_goal):
+        self.accepted = accepted
+        self.server_goal = server_goal
+        self.result_future = FakeFuture()
+        self.cancel_calls = 0
+
+    def get_result_async(self):
+        return self.result_future
+
+    def cancel_goal_async(self):
+        self.cancel_calls += 1
+        self.server_goal.cancel_requested.set()
+        future = FakeFuture()
+        future.set_result(object())
+        return future
+
+
+class FakeActionClient:
+    """Stand-in for ``rclpy.action.ActionClient``.
+
+    Uses the node's ``action_behaviors[action_name]``, which defaults to an
+    available server that accepts goals and succeeds at once.
+    """
+
+    def __init__(self, node, action_type, action_name):
+        self.node = node
+        self.action_type = action_type
+        self.action_name = action_name
+        self.behavior = node.action_behaviors.setdefault(action_name, ActionBehavior())
+        self.goal_handles = []
+        node.action_clients.append(self)
+
+    @property
+    def goals(self):
+        return [handle.server_goal.goal for handle in self.goal_handles]
+
+    def wait_for_server(self, timeout_sec=None):
+        if self.behavior.available:
+            return True
+        time.sleep(min(timeout_sec or 0.01, 0.01))
+        return False
+
+    def send_goal_async(self, goal, feedback_callback=None):
+        server_goal = ServerGoal(goal, feedback_callback)
+        handle = FakeClientGoalHandle(self.behavior.accept, server_goal)
+        self.goal_handles.append(handle)
+        if handle.accepted:
+            threading.Thread(target=self._run, args=(handle,), daemon=True).start()
+        future = FakeFuture()
+        future.set_result(handle)
+        return future
+
+    def _run(self, handle):
+        try:
+            status, result = self.behavior.execute(handle.server_goal)
+        except Exception as exc:
+            handle.result_future.set_exception(exc)
+        else:
+            handle.result_future.set_result(FakeResultResponse(status, result))
+
+
 class FakeNode:
     """Records subscriptions and clients instead of talking to a middleware.
 
     Set ``FakeNode.service_behaviors[service_name]`` before a client for that
     service is created to control how it responds. Unknown services are
-    available and return a plain ``object()``.
+    available and return a plain ``object()``. ``action_behaviors`` works the
+    same way for action clients.
     """
 
     service_behaviors = {}
+    action_behaviors = {}
 
     def __init__(self, name, **kwargs):
         self.name = name
         self.subscriptions = []
         self.clients = []
+        self.action_clients = []
         self.destroyed = False
         self._logger = logging.getLogger(f"fake_node.{name}")
 

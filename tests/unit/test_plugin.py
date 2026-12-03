@@ -32,6 +32,9 @@ FAKE_RCLPY = {
     ),
     "rclpy/node.py": "from support.fake_ros import FakeNode as Node\n",
     "rclpy/executors.py": "from support.fake_ros import FakeExecutor as SingleThreadedExecutor\n",
+    "rclpy/action.py": "from support.fake_ros import FakeActionClient as ActionClient\n",
+    "action_msgs/__init__.py": "",
+    "action_msgs/msg.py": "from support.fake_ros import FakeGoalStatus as GoalStatus\n",
 }
 BLOCKED_RCLPY = {"rclpy/__init__.py": "raise ImportError('rclpy is blocked for this test')\n"}
 
