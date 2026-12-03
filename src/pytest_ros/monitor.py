@@ -46,7 +46,6 @@ class EpisodeMonitor:
 
         self._conditions = {} # dict of condition name to its 'value' (True/False/None) and 'interface' (e.g. subscriber or service client)
         self._statuses = {}
-        self._action_clients = {}  # (action_name, action_type) -> ActionClient, shared by all goals
         
         # Monitor start time
         self._start_time = time.time()
@@ -269,7 +268,7 @@ class EpisodeMonitor:
         self._register_background_condition(
             condition_name, 'action', start_on_status, timeout, timeout_is_fatal
         )
-        client = self._get_action_client(action_name, action_type)
+        client = ActionClient(self.node, action_type, action_name)
 
         feedback_passed = threading.Event()
 
@@ -336,13 +335,17 @@ class EpisodeMonitor:
             TimeoutError: If the timeout passes first. An accepted goal is canceled before raising.
             MonitorStopped: If the monitor shuts down while waiting.
         """
-        client = self._get_action_client(action_name, action_type)
+        client = ActionClient(self.node, action_type, action_name)
         feedback = []
         deadline = None if timeout is None else time.monotonic() + timeout
-        goal_handle, response, _ = self._execute_goal(
-            client, goal, deadline,
-            feedback_callback=lambda feedback_msg: feedback.append(feedback_msg.feedback),
-        )
+        try:
+            goal_handle, response, _ = self._execute_goal(
+                client, goal, deadline,
+                feedback_callback=lambda feedback_msg: feedback.append(feedback_msg.feedback),
+            )
+        finally:
+            # Each call creates its own client, so remove it from the node when done.
+            client.destroy()
         return goal_handle, list(feedback), response
     
     def register_status(self, status_name, conditions, trigger='ALL'):
@@ -445,16 +448,6 @@ class EpisodeMonitor:
                 return True
             time.sleep(poll_interval)
         return False
-
-    def _get_action_client(self, action_name, action_type):
-        """Returns the shared ActionClient for this action, creating it on first use."""
-        key = (action_name, action_type)
-        with self._lock:
-            client = self._action_clients.get(key)
-            if client is None:
-                client = ActionClient(self.node, action_type, action_name)
-                self._action_clients[key] = client
-            return client
 
     def _execute_goal(self, client, goal, deadline, feedback_callback=None, cancel_after=None):
         """Sends one goal and waits for it to end.

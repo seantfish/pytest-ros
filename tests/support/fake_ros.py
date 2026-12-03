@@ -211,6 +211,7 @@ class FakeActionClient:
         self.action_name = action_name
         self.behavior = node.action_behaviors.setdefault(action_name, ActionBehavior())
         self.goal_handles = []
+        self.destroyed = False
         node.action_clients.append(self)
 
     @property
@@ -232,6 +233,9 @@ class FakeActionClient:
         future = FakeFuture()
         future.set_result(handle)
         return future
+
+    def destroy(self):
+        self.destroyed = True
 
     def _run(self, handle):
         try:

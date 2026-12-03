@@ -80,12 +80,12 @@ def test_action_condition_is_pending_while_goal_runs(monitor):
     assert final(monitor) is True
 
 
-def test_action_condition_shares_client_for_the_same_action(monitor):
+def test_each_action_condition_has_its_own_client(monitor):
     monitor.register_action_condition("a", "/act", FibonacciAction, "g1")
     monitor.register_action_condition("b", "/act", FibonacciAction, "g2")
-    (client,) = monitor.node.action_clients
     assert final(monitor, "a") is True and final(monitor, "b") is True
-    assert sorted(client.goals) == ["g1", "g2"]
+    assert [c.goals for c in monitor.node.action_clients] == [["g1"], ["g2"]]
+    assert not any(c.destroyed for c in monitor.node.action_clients)
 
 
 def test_action_condition_calls_goal_factory(monitor):
@@ -288,10 +288,18 @@ def test_send_action_goal_reports_rejection(monitor):
     assert (feedback, response) == ([], None)
 
 
-def test_send_action_goal_reuses_condition_client(monitor):
-    client = register_action(monitor)
-    monitor.send_action_goal("/act", FibonacciAction, "again", timeout=5.0)
-    assert monitor.node.action_clients == [client]
+def test_send_action_goal_destroys_its_client(monitor):
+    monitor.send_action_goal("/act", FibonacciAction, "goal", timeout=5.0)
+    (client,) = monitor.node.action_clients
+    assert client.destroyed
+
+
+def test_send_action_goal_destroys_its_client_on_timeout(monitor):
+    FakeNode.action_behaviors["/act"] = ActionBehavior(available=False)
+    with pytest.raises(TimeoutError):
+        monitor.send_action_goal("/act", FibonacciAction, "goal", timeout=0.1)
+    (client,) = monitor.node.action_clients
+    assert client.destroyed
 
 
 def test_send_action_goal_timeout_without_server(monitor):
