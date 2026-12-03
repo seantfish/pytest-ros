@@ -200,7 +200,9 @@ class EpisodeMonitor:
             value_check (callable, optional): A function that takes a service response and returns True if it meets the desired condition. If None, any response will suffice.
             period (float): How often to call the service in seconds.
             start_on_status (str, optional): If provided, the service calls will only start once this status is triggered.
-            timeout (float, optional): Maximum time to keep trying the service call before giving up. If None, it will keep trying indefinitely.
+            timeout (float, optional): Maximum time in seconds to keep trying the service call before giving up. The clock starts
+                at registration, or when start_on_status becomes True if it is set, so the wait for that status does not count.
+                If None, it will keep trying indefinitely.
             timeout_is_fatal (bool, optional): If True, the timeout will be reported as an episode timeout.
         """
         self._register_background_condition(
@@ -255,8 +257,8 @@ class EpisodeMonitor:
             start_on_status (str, optional): If provided, the goal is only sent once this status is triggered.
             cancel_after (float, optional): Seconds after the goal is accepted to request cancellation. Use this for continuous
                 actions (such as servoing) that do not finish on their own. A goal canceled this way counts as successful.
-            timeout (float, optional): Maximum time in seconds, from when the worker starts, to wait for the server and the result.
-                On timeout the goal is canceled, the condition becomes False, and '<condition_name>_timeout' becomes True.
+            timeout (float, optional): Maximum time in seconds to wait for the server and the result. The clock starts at
+                registration, or when start_on_status becomes True if it is set, so the wait for that status does not count. On timeout the goal is canceled, the condition becomes False, and '<condition_name>_timeout' becomes True.
             timeout_is_fatal (bool, optional): If True, the timeout will be reported as an episode timeout.
 
         Raises:

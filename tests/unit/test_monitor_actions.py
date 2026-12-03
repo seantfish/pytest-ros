@@ -215,6 +215,17 @@ def test_action_condition_starts_on_status(monitor):
     assert final(monitor) is True
 
 
+def test_action_timeout_starts_after_start_on_status(monitor):
+    monitor.register_condition("armed")
+    monitor.register_status("go", ["armed"])
+    register_action(monitor, ActionBehavior(available=False), start_on_status="go", timeout=0.2)
+    assert not wait_until(lambda: monitor.get_condition("act_ok_timeout"), timeout=0.5)
+    assert monitor.get_condition("act_ok") is None
+    monitor.set_condition("armed", True)
+    assert wait_until(lambda: monitor.get_condition("act_ok_timeout") is True)
+    assert monitor.get_condition("act_ok") is False
+
+
 def test_unknown_start_on_status_is_rejected(monitor):
     with pytest.raises(ValueError, match="start_on_status"):
         monitor.register_action_condition("act_ok", "/act", FibonacciAction, "g", start_on_status="nope")
