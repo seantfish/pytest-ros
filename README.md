@@ -3,7 +3,7 @@
 [![CI](https://github.com/seantfish/pytest-ros/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/seantfish/pytest-ros/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/pytest-ros)](https://pypi.org/project/pytest-ros/)
 [![Python](https://img.shields.io/python/required-version-toml?tomlFilePath=https%3A%2F%2Fraw.githubusercontent.com%2Fseantfish%2Fpytest-ros%2Fmain%2Fpyproject.toml)](https://github.com/seantfish/pytest-ros/blob/main/pyproject.toml)
-[![ROS 2](https://img.shields.io/badge/ROS%202%20CI-Jazzy-22314E)](https://docs.ros.org/en/jazzy/)
+[![ROS 2](https://img.shields.io/badge/ROS%202%20CI-Jazzy%20%7C%20Lyrical-22314E)](https://docs.ros.org/)
 [![License](https://img.shields.io/pypi/l/pytest-ros)](https://pypi.org/project/pytest-ros/)
 
 A pytest plugin for integration testing of ROS 2 systems.
@@ -12,7 +12,7 @@ Full documentation, including usage guides and the API reference, is at https://
 
 ## Compatibility
 
-- **Python and ROS:** Python 3.11 or newer, using the interpreter your ROS 2 `rclpy` was built for. That rules out Humble (Python 3.10). CI tests Jazzy (Python 3.12).
+- **Python and ROS:** Python 3.11 or newer, using the interpreter your ROS 2 `rclpy` was built for. CI tests Jazzy and Lyrical.
 - **OS:** Linux. Process management uses POSIX process groups (`os.setsid`, `os.killpg`), so Windows is not supported.
 
 ## Dependencies
