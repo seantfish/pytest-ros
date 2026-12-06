@@ -16,11 +16,6 @@ import pytest
 
 from support.fake_ros import wait_until
 
-UNTRACKED_IMPORT = (
-    "no issue yet: video_recorder's `msg: Image` annotations raise NameError "
-    "at import time when ROS is missing"
-)
-
 TESTS_DIR = Path(__file__).parent.parent
 
 FAKE_RCLPY = {
@@ -232,7 +227,6 @@ def test_core_modules_import_without_ros(without_ros):
     subprocess.run([sys.executable, "-c", code], check=True)
 
 
-@pytest.mark.xfail(reason=UNTRACKED_IMPORT, strict=True)
 def test_video_recorder_imports_without_ros(without_ros):
     result = subprocess.run(
         [sys.executable, "-c", "import pytest_ros.video_recorder"],
