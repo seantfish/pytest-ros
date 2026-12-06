@@ -6,9 +6,15 @@ if RCLPY_AVAILABLE:
     import rclpy
     from rclpy.node import Node
     from rclpy.executors import SingleThreadedExecutor
+    from rclpy.action import ActionClient
+    from action_msgs.msg import GoalStatus
 
 
 import logging
+
+
+class MonitorStopped(RuntimeError):
+    """Raised by blocking monitor calls when the monitor shuts down mid-call."""
 
 
 class EpisodeMonitor:
@@ -16,8 +22,9 @@ class EpisodeMonitor:
     A class to monitor test episodes, enabling waiting for start conditions and monitoring for 
     termination conditions, both success and failure.
 
-    The conditions are defined as ROS topics with either a requirement for a message to be received
-    or a specific value to be met.
+    Conditions can come from ROS topics (a message is received or meets a check), services (a
+    polled response meets a check), actions (a goal's result and feedback meet checks), or be
+    set manually by the test.
     """
 
     # Longest time the executor thread blocks waiting for work. It bounds how
@@ -110,8 +117,8 @@ class EpisodeMonitor:
 
         Raises:
             KeyError: If the condition is not registered.
-            ValueError: If the condition is a status, a topic or service
-                condition, or the value is not True, False, or None.
+            ValueError: If the condition is a status, a topic, service, or
+                action condition, or the value is not True, False, or None.
         """
         if value is not None and not isinstance(value, bool):
             raise ValueError(f"Condition value must be True, False, or None, got {value!r}.")
@@ -193,20 +200,14 @@ class EpisodeMonitor:
             value_check (callable, optional): A function that takes a service response and returns True if it meets the desired condition. If None, any response will suffice.
             period (float): How often to call the service in seconds.
             start_on_status (str, optional): If provided, the service calls will only start once this status is triggered.
-            timeout (float, optional): Maximum time to keep trying the service call before giving up. If None, it will keep trying indefinitely.
+            timeout (float, optional): Maximum time in seconds to keep trying the service call before giving up. The clock starts
+                at registration, or when start_on_status becomes True if it is set, so the wait for that status does not count.
+                If None, it will keep trying indefinitely.
             timeout_is_fatal (bool, optional): If True, the timeout will be reported as an episode timeout.
         """
-        with self._lock:
-            self._check_not_status(condition_name)
-            if timeout is not None:
-                self._check_not_status(f'{condition_name}_timeout')
-            if start_on_status is not None and start_on_status not in self._statuses:
-                raise ValueError(f"start_on_status '{start_on_status}' is not a registered status.")
-            self._conditions[condition_name] = {'value': None, 'interface': 'service'}  # Initialize condition value as None
-            if timeout is not None:
-                self._conditions[f'{condition_name}_timeout'] = {'value': False, 'interface': 'service'}
-                if timeout_is_fatal:
-                    self.add_condition_to_status('timeout', f'{condition_name}_timeout')
+        self._register_background_condition(
+            condition_name, 'service', start_on_status, timeout, timeout_is_fatal
+        )
         self._setup_client(
             condition_name=condition_name,
             service_name=service_name,
@@ -217,6 +218,135 @@ class EpisodeMonitor:
             start_on_status=start_on_status,
             timeout=timeout
         )
+
+    def register_action_condition(self,
+        condition_name,
+        action_name,
+        action_type,
+        goal,
+        value_check=None,
+        feedback_check=None,
+        start_on_status: str = None,
+        cancel_after: float = None,
+        timeout: float = None,
+        timeout_is_fatal: bool = False
+    ):
+        """
+        Registers a condition based on a single goal sent to a ROS action server.
+
+        A background thread waits for the server, sends one goal, and waits
+        for the result. The condition is None while the goal is pending and
+        becomes True or False when it ends. It becomes True only if all of
+        these hold:
+
+        - The server accepted the goal.
+        - The goal succeeded, or was canceled after ``cancel_after``.
+        - ``value_check(result)`` returned True, if given.
+        - ``feedback_check(feedback)`` returned True for at least one
+          feedback message, if given.
+
+        The goal is sent once and is not retried.
+
+        Parameters:
+            condition_name (str): The name of the condition.
+            action_name (str): The name of the ROS action (e.g., '/fibonacci').
+            action_type: The ROS action type (e.g., example_interfaces.action.Fibonacci).
+            goal (action_type.Goal or callable): The goal message, or a function that returns it when the goal is sent.
+            value_check (callable, optional): Takes the action's Result message and returns True if it meets the desired condition.
+            feedback_check (callable, optional): Takes an action Feedback message and returns True if it meets the desired condition.
+            start_on_status (str, optional): If provided, the goal is only sent once this status is triggered.
+            cancel_after (float, optional): Seconds after the goal is accepted to request cancellation. Use this for continuous
+                actions (such as servoing) that do not finish on their own. A goal canceled this way counts as successful.
+            timeout (float, optional): Maximum time in seconds to wait for the server and the result. The clock starts at
+                registration, or when start_on_status becomes True if it is set, so the wait for that status does not count. On timeout the goal is canceled, the condition becomes False, and '<condition_name>_timeout' becomes True.
+            timeout_is_fatal (bool, optional): If True, the timeout will be reported as an episode timeout.
+
+        Raises:
+            ValueError: If start_on_status is not a registered status, or a
+                name is already used by a status.
+        """
+        if cancel_after is not None and cancel_after < 0:
+            raise ValueError(f"cancel_after must be non-negative, got {cancel_after!r}.")
+        self._register_background_condition(
+            condition_name, 'action', start_on_status, timeout, timeout_is_fatal
+        )
+        client = ActionClient(self.node, action_type, action_name)
+
+        feedback_passed = threading.Event()
+
+        def on_feedback(feedback_msg):
+            if feedback_check is None or feedback_passed.is_set():
+                return
+            try:
+                if feedback_check(feedback_msg.feedback):
+                    feedback_passed.set()
+            except Exception as e:
+                self.node.get_logger().error(f"[{condition_name}] feedback_check raised: {e!r}")
+
+        def action_worker():
+            if start_on_status and not self._wait_for_start(start_on_status):
+                return
+            deadline = None if timeout is None else time.monotonic() + timeout
+            try:
+                goal_msg = goal() if callable(goal) else goal
+                goal_handle, response, cancel_sent = self._execute_goal(
+                    client, goal_msg, deadline,
+                    feedback_callback=on_feedback, cancel_after=cancel_after,
+                )
+            except TimeoutError:
+                self._fail_on_timeout(condition_name, timeout)
+                return
+            except MonitorStopped:
+                return
+            except Exception as e:
+                self.node.get_logger().error(f"[{condition_name}] Action goal failed: {e!r}")
+                self._update_condition(condition_name, False)
+                return
+            self._update_condition(condition_name, self._action_outcome(
+                condition_name, goal_handle, response, cancel_sent,
+                value_check, feedback_check, feedback_passed,
+            ))
+
+        threading.Thread(target=action_worker, daemon=True).start()
+
+    def send_action_goal(self, action_name, action_type, goal, timeout: float = None):
+        """
+        Sends a goal to a ROS action server and blocks until the goal ends.
+
+        The internal node keeps spinning, so feedback and the result arrive
+        while this call waits. Call it from the test thread, not from a ROS
+        callback.
+
+        Parameters:
+            action_name (str): The name of the ROS action (e.g., '/fibonacci').
+            action_type: The ROS action type (e.g., example_interfaces.action.Fibonacci).
+            goal (action_type.Goal): The goal message.
+            timeout (float, optional): Maximum time in seconds to wait for the server and the result. If None, waits indefinitely.
+
+        Returns:
+            tuple: ``(goal_handle, feedback_list, result)``. ``goal_handle`` is
+            the client goal handle; check ``goal_handle.accepted``.
+            ``feedback_list`` holds the Feedback messages received, in order.
+            ``result`` is the result response: ``result.status`` is an
+            ``action_msgs.msg.GoalStatus`` code and ``result.result`` is the
+            action's Result message. If the goal was rejected, ``result`` is None.
+
+        Raises:
+            TimeoutError: If the timeout passes first. An accepted goal is canceled before raising.
+            MonitorStopped: If the monitor shuts down while waiting.
+        """
+        client = ActionClient(self.node, action_type, action_name)
+        feedback = []
+        deadline = None if timeout is None else time.monotonic() + timeout
+        try:
+            goal_handle, response, _ = self._execute_goal(
+                client, goal, deadline,
+                feedback_callback=lambda feedback_msg: feedback.append(feedback_msg.feedback),
+            )
+        finally:
+            # Each call creates its own client, so remove it from the node when done.
+            client.destroy()
+        return goal_handle, list(feedback), response
     
     def register_status(self, status_name, conditions, trigger='ALL'):
         """
@@ -293,6 +423,120 @@ class EpisodeMonitor:
         """Raises ValueError if ``name`` is already used by a status."""
         if name in self._statuses:
             raise ValueError(f"'{name}' is already registered as a status.")
+
+    def _register_background_condition(self, condition_name, interface, start_on_status, timeout, timeout_is_fatal):
+        """Registers a condition set by a worker thread, plus its '<name>_timeout' condition if timeout is set."""
+        with self._lock:
+            self._check_not_status(condition_name)
+            if timeout is not None:
+                self._check_not_status(f'{condition_name}_timeout')
+            if start_on_status is not None and start_on_status not in self._statuses:
+                raise ValueError(f"start_on_status '{start_on_status}' is not a registered status.")
+            self._conditions[condition_name] = {'value': None, 'interface': interface}  # Initialize condition value as None
+            if timeout is not None:
+                self._conditions[f'{condition_name}_timeout'] = {'value': False, 'interface': interface}
+                if timeout_is_fatal:
+                    self.add_condition_to_status('timeout', f'{condition_name}_timeout')
+
+    def _should_stop(self):
+        return self._stop_event.is_set() or not rclpy.ok()
+
+    def _wait_for_start(self, status_name, poll_interval=0.1):
+        """Blocks a worker until its start_on_status is True. Returns False if the monitor stops first."""
+        while not self._should_stop():
+            if self.get_status(status_name):
+                return True
+            time.sleep(poll_interval)
+        return False
+
+    def _fail_on_timeout(self, condition_name, timeout):
+        """Marks a worker's condition False and its '<name>_timeout' condition True."""
+        self.node.get_logger().error(f"[{condition_name}] Master timeout of {timeout}s exceeded.")
+        # Explicitly fail the condition so the test state knows it timed out
+        self._update_condition(condition_name, False)
+        self._update_condition(f'{condition_name}_timeout', True)
+
+    def _execute_goal(self, client, goal, deadline, feedback_callback=None, cancel_after=None):
+        """Sends one goal and waits for it to end.
+
+        ``deadline`` is a ``time.monotonic()`` value or None. Waiting is done
+        by polling futures, which the executor thread completes.
+
+        Returns:
+            tuple: ``(goal_handle, result_response, cancel_sent)``. The
+            response is None if the goal was rejected. ``cancel_sent`` is True
+            if ``cancel_after`` passed and a cancel request was sent.
+
+        Raises:
+            TimeoutError: If the deadline passes. An accepted goal is canceled first.
+            MonitorStopped: If the monitor shuts down. An accepted goal is canceled first.
+        """
+        def check_deadline():
+            if self._should_stop():
+                raise MonitorStopped("EpisodeMonitor shut down while waiting for an action goal.")
+            if deadline is not None and time.monotonic() >= deadline:
+                raise TimeoutError("Timed out waiting for the action goal.")
+
+        def wait_for(future):
+            while not future.done():
+                check_deadline()
+                time.sleep(0.01)
+            return future.result()
+
+        # wait_for_server() polls in 0.25 s steps, so short waits keep the deadline accurate.
+        while True:
+            check_deadline()
+            wait = 0.25 if deadline is None else max(0.0, min(0.25, deadline - time.monotonic()))
+            if client.wait_for_server(timeout_sec=wait):
+                break
+
+        goal_handle = wait_for(client.send_goal_async(goal, feedback_callback=feedback_callback))
+        if not goal_handle.accepted:
+            return goal_handle, None, False
+
+        result_future = goal_handle.get_result_async()
+        accepted_at = time.monotonic()
+        cancel_sent = False
+        try:
+            while not result_future.done():
+                check_deadline()
+                if cancel_after is not None and not cancel_sent and time.monotonic() - accepted_at >= cancel_after:
+                    goal_handle.cancel_goal_async()
+                    cancel_sent = True
+                time.sleep(0.01)
+        except (TimeoutError, MonitorStopped):
+            # Stop the goal so a moving robot does not keep going after the test gives up.
+            try:
+                goal_handle.cancel_goal_async()
+            except Exception as e:
+                self._logger.warning(f"Could not cancel action goal: {e!r}")
+            raise
+        return goal_handle, result_future.result(), cancel_sent
+
+    def _action_outcome(self, condition_name, goal_handle, response, cancel_sent,
+                        value_check, feedback_check, feedback_passed):
+        """Decides an action condition's value once its goal has ended."""
+        log = self.node.get_logger()
+        if not goal_handle.accepted:
+            log.error(f"[{condition_name}] Goal was rejected.")
+            return False
+        ok_statuses = {GoalStatus.STATUS_SUCCEEDED}
+        if cancel_sent:
+            ok_statuses.add(GoalStatus.STATUS_CANCELED)
+        if response.status not in ok_statuses:
+            log.error(f"[{condition_name}] Goal ended with status {response.status}.")
+            return False
+        if value_check is not None:
+            try:
+                if not value_check(response.result):
+                    return False
+            except Exception as e:
+                log.error(f"[{condition_name}] value_check raised: {e!r}")
+                return False
+        if feedback_check is not None and not feedback_passed.is_set():
+            log.error(f"[{condition_name}] No feedback passed feedback_check.")
+            return False
+        return True
 
     def _depends_on(self, name, target):
         """True if ``name`` is ``target`` or a status that depends on it. Call with the lock held."""
@@ -430,22 +674,14 @@ class EpisodeMonitor:
 
             def check_timeout_breach():
                 if timeout is not None and (time.time() - worker_start_time) > timeout:
-                    self.node.get_logger().error(f"[{condition_name}] Master timeout of {timeout}s exceeded.")
-                    # Explicitly fail the condition so the test state knows it timed out
-                    self._update_condition(condition_name, False)
-                    self._update_condition(f'{condition_name}_timeout', True)  # Set the timeout flag
+                    self._fail_on_timeout(condition_name, timeout)
                     return True
                 return False
             
-            if start_on_status:
-                # Wait until the specified status is triggered before starting the service calls
-                while rclpy.ok() and not self._stop_event.is_set():
-                    if self.get_status(start_on_status):
-                        worker_start_time = time.time()
-                        break
-                    time.sleep(0.1)
-            else:
-                worker_start_time = time.time()
+            # Wait until the specified status is triggered before starting the service calls
+            if start_on_status and not self._wait_for_start(start_on_status):
+                return
+            worker_start_time = time.time()
             
             # Wait for the service to become available
             while rclpy.ok() and not self._stop_event.is_set():

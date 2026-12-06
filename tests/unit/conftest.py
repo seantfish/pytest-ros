@@ -11,7 +11,14 @@ import psutil
 import pytest
 
 from pytest_ros import monitor as monitor_module
-from support.fake_ros import FakeExecutor, FakeNode, FakeRclpy, wait_until
+from support.fake_ros import (
+    FakeActionClient,
+    FakeExecutor,
+    FakeGoalStatus,
+    FakeNode,
+    FakeRclpy,
+    wait_until,
+)
 
 FAKE_ROS2_SOURCE = Path(__file__).parent.parent / "support" / "fake_ros2.py"
 
@@ -92,6 +99,9 @@ def fake_rclpy(monkeypatch):
         return executor
 
     monkeypatch.setattr(FakeNode, "service_behaviors", {})
+    monkeypatch.setattr(FakeNode, "action_behaviors", {})
+    monkeypatch.setattr(monitor_module, "ActionClient", FakeActionClient, raising=False)
+    monkeypatch.setattr(monitor_module, "GoalStatus", FakeGoalStatus, raising=False)
     monkeypatch.setattr(monitor_module, "rclpy", rclpy, raising=False)
     monkeypatch.setattr(monitor_module, "Node", FakeNode, raising=False)
     monkeypatch.setattr(monitor_module, "SingleThreadedExecutor", make_executor, raising=False)

@@ -135,6 +135,17 @@ def test_service_condition_starts_on_status(monitor):
     assert wait_until(lambda: monitor.get_condition("svc_ok"))
 
 
+def test_service_timeout_starts_after_start_on_status(monitor):
+    monitor.register_condition("armed")
+    monitor.register_status("go", ["armed"])
+    register_service(monitor, ServiceBehavior(available=False), start_on_status="go", timeout=0.2)
+    assert not wait_until(lambda: monitor.get_condition("svc_ok_timeout"), timeout=0.5)
+    assert monitor.get_condition("svc_ok") is None
+    monitor.set_condition("armed", True)
+    assert wait_until(lambda: monitor.get_condition("svc_ok_timeout") is True)
+    assert monitor.get_condition("svc_ok") is False
+
+
 def test_service_timeout_fails_condition(monitor):
     register_service(monitor, ServiceBehavior(available=False), timeout=0.2)
     assert monitor.get_condition("svc_ok_timeout") is False
