@@ -14,16 +14,6 @@ Python or C++, a live system or isolated nodes, and who writes the tests.
 - [`ros2-easy-test`](https://github.com/felixdivo/ros2-easy-test): A decorator-based Python framework (`@with_single_node`, `@with_launch_file`). It provides a `ROS2TestEnvironment` with mailbox-style topic assertions, service calls, and action client helpers.
 - [`ros2_test_compose`](https://github.com/will-44/ros2_test_compose): A ROS 2 package that generates `launch_testing` integration tests from a YAML file, for black-box topic, service, and action tests.
 
-## Node isolation and mocking
-
-- [`rtest`](https://github.com/Beam-and-Spyrosoft/rtest): A C++ and CMake unit testing framework for ROS 2 that mocks publishers, subscribers, services, and timers in-process (integrated with GoogleMock). It tests a single node without `ros2 launch`.
-- `unittest.mock` or `pytest-mock` with `rclpy`: Test pure Python logic, or mock `rclpy` interfaces directly, without a live DDS graph.
-
-## Acceptance and system-level tools
-
-- [Robot Framework](https://robotframework.org/) with ROS 2 libraries: Keyword-driven, human-readable black-box acceptance testing, aimed at QA and systems engineers more than Python developers.
-- [`better_launch`](https://github.com/dfki-ric/better_launch): An alternative to the ROS 2 launch system. It can serve as the bringup layer of a custom integration test harness instead of `ros2/launch`.
-
 ## Sources
 
 This list was compiled with Gemini (Hydrogen Medium). The existence of each
