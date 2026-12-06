@@ -33,23 +33,6 @@ pytest -m "not ros"     # unit tests only
 
 Tests marked `xfail` reproduce open issues. Each reason names the issue. `xfail_strict` is enabled, so a test that starts passing after a fix fails as `XPASS(strict)`, and its marker must then be removed. To see how each one currently fails, run `pytest --runxfail`.
 
-| Issue | Area | Tests |
-| --- | --- | --- |
-| #2 | Cleanup sends `SIGKILL` at once and never reaps | `unit/test_process_cleanup.py` |
-| #4 | Status definitions are not validated | `unit/test_monitor_status.py` |
-| #8 | Image decoder ignores `step` and `is_bigendian` | `unit/test_video_decode.py` |
-| #9 | Recorder resource ownership | `unit/test_video_recorder.py` |
-| none yet | `video_recorder` cannot be imported without ROS | `unit/test_plugin.py` |
-
 ## Coverage
 
 Coverage settings live in `pyproject.toml`. Branch coverage is enabled, and the pytest subprocesses started by `unit/test_plugin.py` are measured too.
-
-Initial baseline (statements and branches combined):
-
-| Environment | Result | `__init__` | `monitor` | `plugin` | `process` | `video_recorder` | Total |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Python 3.12, no ROS | 85 passed, 3 skipped, 32 xfailed | 100% | 92% | 96% | 97% | 100% | 95% |
-| ROS 2 Jazzy (`ros:jazzy-ros-base`) | 91 passed, 33 xfailed | 100% | 94% | 96% | 97% | 100% | 96% |
-
-These numbers include lines run only by xfail tests. Treat them as a floor for future changes, not as proof that the covered code is correct.
