@@ -26,7 +26,11 @@ exclude_patterns = ["_build"]
 
 # rclpy and ROS message packages come from a ROS installation, not PyPI.
 # Mock them so the API reference builds without ROS.
-autodoc_mock_imports = ["rclpy", "sensor_msgs"]
+autodoc_mock_imports = [
+    "rclpy",
+    "sensor_msgs",
+    "action_msgs",
+]
 autodoc_member_order = "bysource"
 autodoc_typehints = "description"
 
